@@ -171,20 +171,11 @@ def preprocess_image(image_bytes: bytes) -> tuple[bytes, str]:
     if scale < 1.0:
         image = cv2.resize(image, (int(width * scale), int(height * scale)), interpolation=cv2.INTER_AREA)
 
+    # Crop borders if clearly a document, otherwise keep full image
     image = crop_document_if_found(image)
-    gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-    denoised = cv2.fastNlMeansDenoising(gray, h=12)
-    sharpened = cv2.addWeighted(denoised, 1.5, cv2.GaussianBlur(denoised, (0, 0), 2), -0.5, 0)
-    thresholded = cv2.adaptiveThreshold(
-        sharpened,
-        255,
-        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-        cv2.THRESH_BINARY,
-        31,
-        11,
-    )
 
-    ok, encoded = cv2.imencode(".jpg", thresholded, [int(cv2.IMWRITE_JPEG_QUALITY), 92])
+    # Encode raw color image to JPEG directly. Keeping colors and gradients helps Gemini read screen text significantly better.
+    ok, encoded = cv2.imencode(".jpg", image, [int(cv2.IMWRITE_JPEG_QUALITY), 90])
     if not ok:
         raise HTTPException(status_code=500, detail="Could not prepare image for AI reading.")
 

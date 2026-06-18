@@ -303,8 +303,12 @@
             <input id="prep-time" type="number" value="5" min="2" max="20" />
           </div>
           <div class="input-group">
-            <label style="grid-column: span 2;">Display Hold Time (sec)</label>
+            <label for="hold-time">Display Hold Time (sec)</label>
             <input id="hold-time" type="number" value="30" min="5" max="120" />
+          </div>
+          <div class="input-group">
+            <label id="zoom-label" for="zoom-slider">Digital Zoom: 1.0x</label>
+            <input id="zoom-slider" type="range" min="1" max="4" step="0.1" value="1" oninput="updateZoomLabel(this.value)" style="padding: 2px;" />
           </div>
         </div>
 
@@ -533,6 +537,8 @@
           startCamBtn.classList.add("btn-danger");
           autoCaptureBtn.disabled = false;
           setProgress(0, "Camera connected. Ready for Auto-Capture.");
+          // Apply initial zoom setting
+          applyNativeZoom(document.getElementById("zoom-slider").value);
         } catch (err) {
           alert("Could not access camera: " + err.message);
           console.error(err);
@@ -588,6 +594,31 @@
         setProgress(0, "Auto-Capture stopped.");
       }
 
+      // Zoom label & Native hardware constraint helper
+      function updateZoomLabel(val) {
+        document.getElementById("zoom-label").textContent = `Digital Zoom: ${Number(val).toFixed(1)}x`;
+        applyNativeZoom(val);
+      }
+
+      async function applyNativeZoom(val) {
+        if (!stream) return;
+        const [track] = stream.getVideoTracks();
+        if (!track) return;
+        try {
+          const capabilities = track.getCapabilities ? track.getCapabilities() : {};
+          if (capabilities.zoom) {
+            const min = capabilities.zoom.min || 1;
+            const max = capabilities.zoom.max || 1;
+            const targetZoom = Math.min(Math.max(val, min), max);
+            await track.applyConstraints({
+              advanced: [{ zoom: targetZoom }]
+            });
+          }
+        } catch (err) {
+          console.warn("Native hardware zoom constraints not applied:", err);
+        }
+      }
+
       // Helper function for delays
       function delay(ms) {
         return new Promise(resolve => setTimeout(resolve, ms));
@@ -622,12 +653,22 @@
         if (!autoCaptureActive) return;
         setProgress(100, "Snapping photo & uploading...");
 
-        // STEP 2: Capture image from live webcam stream
+        // STEP 2: Capture image from live webcam stream (with Digital Zoom crop support)
+        const zoomVal = parseFloat(document.getElementById("zoom-slider").value) || 1.0;
         const canvas = document.createElement("canvas");
-        canvas.width = webcam.videoWidth || 1280;
-        canvas.height = webcam.videoHeight || 720;
+        const w = webcam.videoWidth || 1280;
+        const h = webcam.videoHeight || 720;
+        canvas.width = w;
+        canvas.height = h;
         const ctx = canvas.getContext("2d");
-        ctx.drawImage(webcam, 0, 0, canvas.width, canvas.height);
+
+        // Calculate digital crop window centered on video screen
+        const wCrop = w / zoomVal;
+        const hCrop = h / zoomVal;
+        const xStart = (w - wCrop) / 2;
+        const yStart = (h - hCrop) / 2;
+
+        ctx.drawImage(webcam, xStart, yStart, wCrop, hCrop, 0, 0, canvas.width, canvas.height);
 
         canvas.toBlob(async (blob) => {
           if (!blob) {

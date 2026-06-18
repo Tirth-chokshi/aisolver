@@ -3,6 +3,6 @@ uvicorn
 python-dotenv
 google-genai
 numpy
-opencv-python
+opencv-python-headless
 pillow
 python-multipart
